@@ -206,9 +206,13 @@ def test_multiprocess_restart_stops_when_shutting_down() -> None:
     assert len(supervisor.processes) == 1
 
 
-def test_worker_port_sockets_are_assigned_by_worker_index() -> None:
+def test_process_per_socket_assigns_sockets_by_worker_index() -> None:
     sockets = [object(), object()]
-    supervisor = Multiprocess(Config(app=app, workers=2, worker_port_offset=1), sockets=sockets)  # type: ignore[arg-type]
+    supervisor = Multiprocess(
+        Config(app=app, workers=2),
+        sockets=sockets,
+        process_per_socket=True,  # type: ignore[arg-type]
+    )
 
     first = supervisor._create_process(0)
     second = supervisor._create_process(1)
@@ -217,6 +221,39 @@ def test_worker_port_sockets_are_assigned_by_worker_index() -> None:
     assert second.worker_index == 1
     assert first.sockets == [sockets[0]]
     assert second.sockets == [sockets[1]]
+
+
+def test_process_per_socket_requires_matching_worker_and_socket_counts() -> None:
+    with pytest.raises(ValueError, match=r"workers=2, sockets=1"):
+        Multiprocess(Config(app=app, workers=2), sockets=[object()], process_per_socket=True)  # type: ignore[list-item]
+
+    with pytest.raises(ValueError, match=r"workers=1, sockets=2"):
+        Multiprocess(Config(app=app), sockets=[object(), object()], process_per_socket=True)  # type: ignore[list-item]
+
+
+def test_shared_sockets_allow_different_worker_and_socket_counts() -> None:
+    sockets = [object()]
+    supervisor = Multiprocess(Config(app=app, workers=2), sockets=sockets)  # type: ignore[arg-type]
+
+    assert supervisor._create_process(0).sockets == sockets
+    assert supervisor._create_process(1).sockets == sockets
+
+
+def test_process_per_socket_ignores_worker_scaling_signals(caplog: pytest.LogCaptureFixture) -> None:
+    sockets = [object(), object()]
+    supervisor = Multiprocess(
+        Config(app=app, workers=2),
+        sockets=sockets,
+        process_per_socket=True,  # type: ignore[arg-type]
+    )
+
+    supervisor.handle_ttin()
+    supervisor.handle_ttou()
+
+    assert supervisor.processes_num == 2
+    assert supervisor.sockets == sockets
+    assert "SIGTTIN is ignored" in caplog.records[-2].message
+    assert "SIGTTOU is ignored" in caplog.records[-1].message
 
 
 @pytest.mark.skipif(not hasattr(signal, "SIGTTIN"), reason="platform unsupports SIGTTIN")

@@ -101,19 +101,20 @@ def test_cli_call_multiprocess_run() -> None:
     mock_run.assert_called_once()
 
 
-def test_cli_call_multiprocess_with_worker_port_offset() -> None:
+def test_cli_call_multiprocess_with_port_per_worker() -> None:
     runner = CliRunner()
 
     with mock.patch.object(Config, "bind_socket") as mock_bind_socket:
-        with mock.patch.object(Multiprocess, "run") as mock_run:
+        with mock.patch.object(main, "Multiprocess") as mock_multiprocess:
             result = runner.invoke(
                 cli,
-                ["tests.test_cli:App", "--port=9000", "--workers=3", "--worker-port-offset=2"],
+                ["tests.test_cli:App", "--port=9000", "--workers=3", "--port-per-worker"],
             )
 
     assert result.exit_code == 0
-    assert [call.kwargs["port"] for call in mock_bind_socket.call_args_list] == [9000, 9002, 9004]
-    mock_run.assert_called_once()
+    assert [call.kwargs["port"] for call in mock_bind_socket.call_args_list] == [9000, 9001, 9002]
+    assert mock_multiprocess.call_args.kwargs["process_per_socket"] is True
+    mock_multiprocess.return_value.run.assert_called_once()
 
 
 @pytest.fixture(params=(True, False))

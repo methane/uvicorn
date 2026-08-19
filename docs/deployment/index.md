@@ -73,12 +73,15 @@ $ uvicorn main:app --workers 4
 ```
 
 By default, all workers share the configured socket. To expose each worker on a
-different port, set a positive port offset. Worker ports are calculated from
-their zero-based index, so this example listens on ports 8000 through 8003:
+different port, enable per-worker ports. Worker ports are consecutive starting
+at `--port`, so this example listens on ports 8000 through 8003:
 
 ```bash
-$ uvicorn main:app --port 8000 --workers 4 --worker-port-offset 1
+$ uvicorn main:app --port 8000 --workers 4 --port-per-worker
 ```
+
+Because each process has a dedicated socket in this mode, `SIGTTIN` and
+`SIGTTOU` worker scaling is disabled.
 
 Unlike gunicorn, uvicorn does not use pre-fork, but uses [`spawn`](https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods), which allows uvicorn's multiprocess manager to still work well on Windows.
 

@@ -146,9 +146,17 @@ class Multiprocess:
         self,
         config: Config,
         sockets: list[socket],
+        process_per_socket: bool = False,
     ) -> None:
         self.config = config
         self.sockets = sockets
+        self.process_per_socket = process_per_socket
+
+        if self.process_per_socket and config.workers != len(sockets):
+            raise ValueError(
+                "process_per_socket requires equal worker and socket counts "
+                f"(workers={config.workers}, sockets={len(sockets)})"
+            )
 
         self.processes_num = config.workers
         self.processes: list[Process] = []
@@ -166,7 +174,7 @@ class Multiprocess:
             self.processes.append(process)
 
     def _create_process(self, worker_index: int) -> Process:
-        sockets = [self.sockets[worker_index]] if self.config.worker_port_offset else self.sockets
+        sockets = [self.sockets[worker_index]] if self.process_per_socket else self.sockets
         return Process(self.config, sockets, worker_index)
 
     def terminate_all(self) -> None:
@@ -272,20 +280,20 @@ class Multiprocess:
         self.restart_all()
 
     def handle_ttin(self) -> None:  # pragma: py-win32
+        if self.process_per_socket:
+            logger.info("SIGTTIN is ignored when process_per_socket is enabled.")
+            return
         logger.info("Received SIGTTIN, increasing the number of processes.")
         worker_index = self.processes_num
-        if self.config.worker_port_offset:
-            port = self.config.port + worker_index * self.config.worker_port_offset
-            if port > 65535:
-                logger.error("Cannot increase workers: worker port would exceed 65535.")
-                return
-            self.sockets.append(self.config.bind_socket(port=port))
         self.processes_num += 1
         process = self._create_process(worker_index)
         process.start()
         self.processes.append(process)
 
     def handle_ttou(self) -> None:  # pragma: py-win32
+        if self.process_per_socket:
+            logger.info("SIGTTOU is ignored when process_per_socket is enabled.")
+            return
         logger.info("Received SIGTTOU, decreasing number of processes.")
         if self.processes_num <= 1:
             logger.info("Already reached one process, cannot decrease the number of processes anymore.")
@@ -294,5 +302,3 @@ class Multiprocess:
         process = self.processes.pop()
         process.terminate()
         process.join()
-        if self.config.worker_port_offset:
-            self.sockets.pop().close()

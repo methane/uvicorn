@@ -217,7 +217,7 @@ class Config:
         reload_includes: list[str] | str | None = None,
         reload_excludes: list[str] | str | None = None,
         workers: int | None = None,
-        worker_port_offset: int = 0,
+        port_per_worker: bool = False,
         proxy_headers: bool = True,
         server_header: bool = True,
         date_header: bool = True,
@@ -267,7 +267,7 @@ class Config:
         self.reload = reload
         self.reload_delay = reload_delay
         self.workers = workers or 1
-        self.worker_port_offset = worker_port_offset
+        self.port_per_worker = port_per_worker
         self.proxy_headers = proxy_headers
         self.server_header = server_header
         self.date_header = date_header
@@ -363,13 +363,11 @@ class Config:
         if self.reload and self.workers > 1:
             logger.warning('"workers" flag is ignored when reloading is enabled.')
 
-        if self.worker_port_offset < 0:
-            raise ValueError("worker_port_offset must be greater than or equal to 0")
-        if self.worker_port_offset and (self.uds is not None or self.fd is not None):
-            raise ValueError("worker_port_offset cannot be used with uds or fd")
-        if self.worker_port_offset and self.port == 0:
-            raise ValueError("worker_port_offset cannot be used with port 0")
-        if self.worker_port_offset and self.port + (self.workers - 1) * self.worker_port_offset > 65535:
+        if self.port_per_worker and (self.uds is not None or self.fd is not None):
+            raise ValueError("port_per_worker cannot be used with uds or fd")
+        if self.port_per_worker and self.port == 0:
+            raise ValueError("port_per_worker cannot be used with port 0")
+        if self.port_per_worker and self.port + self.workers - 1 > 65535:
             raise ValueError("worker ports must be less than or equal to 65535")
 
     @property

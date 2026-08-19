@@ -271,14 +271,13 @@ def test_socket_bind_port_override(unused_tcp_port: int) -> None:
 @pytest.mark.parametrize(
     "kwargs, message",
     [
-        ({"worker_port_offset": -1}, "greater than or equal to 0"),
-        ({"worker_port_offset": 1, "uds": "app.sock"}, "cannot be used with uds or fd"),
-        ({"worker_port_offset": 1, "fd": 10}, "cannot be used with uds or fd"),
-        ({"worker_port_offset": 1, "port": 0}, "cannot be used with port 0"),
-        ({"worker_port_offset": 2, "port": 65535, "workers": 2}, "less than or equal to 65535"),
+        ({"port_per_worker": True, "uds": "app.sock"}, "cannot be used with uds or fd"),
+        ({"port_per_worker": True, "fd": 10}, "cannot be used with uds or fd"),
+        ({"port_per_worker": True, "port": 0}, "cannot be used with port 0"),
+        ({"port_per_worker": True, "port": 65535, "workers": 2}, "less than or equal to 65535"),
     ],
 )
-def test_invalid_worker_port_offset(kwargs: dict[str, Any], message: str) -> None:
+def test_invalid_port_per_worker(kwargs: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         Config(app=asgi_app, **kwargs)
 
