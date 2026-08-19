@@ -101,6 +101,21 @@ def test_cli_call_multiprocess_run() -> None:
     mock_run.assert_called_once()
 
 
+def test_cli_call_multiprocess_with_worker_port_offset() -> None:
+    runner = CliRunner()
+
+    with mock.patch.object(Config, "bind_socket") as mock_bind_socket:
+        with mock.patch.object(Multiprocess, "run") as mock_run:
+            result = runner.invoke(
+                cli,
+                ["tests.test_cli:App", "--port=9000", "--workers=3", "--worker-port-offset=2"],
+            )
+
+    assert result.exit_code == 0
+    assert [call.kwargs["port"] for call in mock_bind_socket.call_args_list] == [9000, 9002, 9004]
+    mock_run.assert_called_once()
+
+
 @pytest.fixture(params=(True, False))
 def uds_file(tmp_path: Path, request: pytest.FixtureRequest) -> Path:  # pragma: py-win32
     file = tmp_path / "uvicorn.sock"

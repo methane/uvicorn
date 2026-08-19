@@ -206,6 +206,19 @@ def test_multiprocess_restart_stops_when_shutting_down() -> None:
     assert len(supervisor.processes) == 1
 
 
+def test_worker_port_sockets_are_assigned_by_worker_index() -> None:
+    sockets = [object(), object()]
+    supervisor = Multiprocess(Config(app=app, workers=2, worker_port_offset=1), sockets=sockets)  # type: ignore[arg-type]
+
+    first = supervisor._create_process(0)
+    second = supervisor._create_process(1)
+
+    assert first.worker_index == 0
+    assert second.worker_index == 1
+    assert first.sockets == [sockets[0]]
+    assert second.sockets == [sockets[1]]
+
+
 @pytest.mark.skipif(not hasattr(signal, "SIGTTIN"), reason="platform unsupports SIGTTIN")
 def test_multiprocess_sigttin() -> None:
     """
