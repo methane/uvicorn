@@ -217,6 +217,7 @@ class Config:
         reload_includes: list[str] | str | None = None,
         reload_excludes: list[str] | str | None = None,
         workers: int | None = None,
+        port_per_worker: bool = False,
         proxy_headers: bool = True,
         server_header: bool = True,
         date_header: bool = True,
@@ -266,6 +267,7 @@ class Config:
         self.reload = reload
         self.reload_delay = reload_delay
         self.workers = workers or 1
+        self.port_per_worker = port_per_worker
         self.proxy_headers = proxy_headers
         self.server_header = server_header
         self.date_header = date_header
@@ -360,6 +362,13 @@ class Config:
 
         if self.reload and self.workers > 1:
             logger.warning('"workers" flag is ignored when reloading is enabled.')
+
+        if self.port_per_worker and (self.uds is not None or self.fd is not None):
+            raise ValueError("port_per_worker cannot be used with uds or fd")
+        if self.port_per_worker and self.port == 0:
+            raise ValueError("port_per_worker cannot be used with port 0")
+        if self.port_per_worker and self.port + self.workers - 1 > 65535:
+            raise ValueError("worker ports must be less than or equal to 65535")
 
     @property
     def asgi_version(self) -> Literal["2.0", "3.0"]:
@@ -548,7 +557,7 @@ class Config:
             return None
         return loop_factory(use_subprocess=self.use_subprocess)
 
-    def bind_socket(self) -> socket.socket:
+    def bind_socket(self, port: int | None = None) -> socket.socket:
         logger_args: list[str | int]
         if self.uds is not None:  # pragma: py-win32
             path = self.uds
@@ -583,7 +592,7 @@ class Config:
             sock = socket.socket(family=family)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
-                sock.bind((self.host, self.port))
+                sock.bind((self.host, self.port if port is None else port))
             except OSError as exc:  # pragma: full coverage
                 logger.error(exc)
                 sys.exit(STARTUP_FAILURE)

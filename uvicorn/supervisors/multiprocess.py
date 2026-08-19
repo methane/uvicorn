@@ -28,12 +28,15 @@ class Process:
         self,
         config: Config,
         sockets: list[socket],
+        worker_index: int = 0,
     ) -> None:
         self.config = config
+        self.worker_index = worker_index
+        self.sockets = sockets
         self._server: Server | None = None
 
         self.parent_conn, self.child_conn = Pipe()
-        self.process = get_subprocess(config, self.target, sockets)
+        self.process = get_subprocess(config, self.target, self.sockets)
 
     def _healthcheck(self, timeout: float) -> bool | None:
         """Receives a timeout and returns the worker's startup flag, or None if it does not answer in time."""
@@ -143,9 +146,17 @@ class Multiprocess:
         self,
         config: Config,
         sockets: list[socket],
+        process_per_socket: bool = False,
     ) -> None:
         self.config = config
         self.sockets = sockets
+        self.process_per_socket = process_per_socket
+
+        if self.process_per_socket and config.workers != len(sockets):
+            raise ValueError(
+                "process_per_socket requires equal worker and socket counts "
+                f"(workers={config.workers}, sockets={len(sockets)})"
+            )
 
         self.processes_num = config.workers
         self.processes: list[Process] = []
@@ -157,10 +168,14 @@ class Multiprocess:
             signal.signal(sig, lambda sig, frame: self.signal_queue.append(sig))
 
     def init_processes(self) -> None:
-        for _ in range(self.processes_num):
-            process = Process(self.config, self.sockets)
+        for worker_index in range(self.processes_num):
+            process = self._create_process(worker_index)
             process.start()
             self.processes.append(process)
+
+    def _create_process(self, worker_index: int) -> Process:
+        sockets = [self.sockets[worker_index]] if self.process_per_socket else self.sockets
+        return Process(self.config, sockets, worker_index)
 
     def terminate_all(self) -> None:
         for process in self.processes:
@@ -176,7 +191,7 @@ class Multiprocess:
             if self.should_exit.is_set():
                 return
 
-            new_process = Process(self.config, self.sockets)
+            new_process = self._create_process(old_process.worker_index)
             new_process.start()
 
             if not new_process.wait_until_ready(self.config.timeout_worker_healthcheck, self.should_exit):
@@ -234,7 +249,7 @@ class Multiprocess:
                 return  # pragma: full coverage
 
             logger.info(f"Child process [{process.pid}] died")
-            process = Process(self.config, self.sockets)
+            process = self._create_process(process.worker_index)
             process.start()
             self.processes[idx] = process
 
@@ -265,13 +280,20 @@ class Multiprocess:
         self.restart_all()
 
     def handle_ttin(self) -> None:  # pragma: py-win32
+        if self.process_per_socket:
+            logger.info("SIGTTIN is ignored when process_per_socket is enabled.")
+            return
         logger.info("Received SIGTTIN, increasing the number of processes.")
+        worker_index = self.processes_num
         self.processes_num += 1
-        process = Process(self.config, self.sockets)
+        process = self._create_process(worker_index)
         process.start()
         self.processes.append(process)
 
     def handle_ttou(self) -> None:  # pragma: py-win32
+        if self.process_per_socket:
+            logger.info("SIGTTOU is ignored when process_per_socket is enabled.")
+            return
         logger.info("Received SIGTTOU, decreasing number of processes.")
         if self.processes_num <= 1:
             logger.info("Already reached one process, cannot decrease the number of processes anymore.")

@@ -262,6 +262,26 @@ def test_socket_bind() -> None:
     sock.close()
 
 
+def test_socket_bind_port_override(unused_tcp_port: int) -> None:
+    config = Config(app=asgi_app, port=8000)
+    with closing(config.bind_socket(port=unused_tcp_port)) as sock:
+        assert sock.getsockname()[1] == unused_tcp_port
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"port_per_worker": True, "uds": "app.sock"}, "cannot be used with uds or fd"),
+        ({"port_per_worker": True, "fd": 10}, "cannot be used with uds or fd"),
+        ({"port_per_worker": True, "port": 0}, "cannot be used with port 0"),
+        ({"port_per_worker": True, "port": 65535, "workers": 2}, "less than or equal to 65535"),
+    ],
+)
+def test_invalid_port_per_worker(kwargs: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        Config(app=asgi_app, **kwargs)
+
+
 def test_ssl_config(
     tls_ca_certificate_pem_path: str,
     tls_ca_certificate_private_key_path: str,
